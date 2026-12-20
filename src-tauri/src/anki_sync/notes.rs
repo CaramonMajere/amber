@@ -39,7 +39,7 @@ pub fn deck_name(
     metas: &HashMap<ElementId, Meta>,
     anki_decks: &HashMap<Uuid, String>,
 ) -> Option<String> {
-    deck_name_under(card.meta.parent, metas, anki_decks)
+    deck_name_under(card.meta.parent, metas, anki_decks, card)
 }
 
 /// The Anki deck of a card under `parent`: an imported folder (in `anki_decks`) keeps its deck wherever it
@@ -48,8 +48,16 @@ pub fn deck_name_under(
     parent: Option<ElementId>,
     metas: &HashMap<ElementId, Meta>,
     anki_decks: &HashMap<Uuid, String>,
+    card: &Card,
 ) -> Option<String> {
-    deck_path(parent, |id| metas.get(id), anki_decks).map(|path| path.join(DECK_SEPARATOR))
+    deck_path(
+        parent,
+        |id| metas.get(id),
+        anki_decks,
+        Some(card),
+        Some(metas),
+    )
+    .map(|path| path.join(DECK_SEPARATOR))
 }
 
 /// The deck path of whatever sits in `parent`, or `None` when an ancestor is trashed: the nearest imported
@@ -58,6 +66,8 @@ fn deck_path<'a>(
     mut parent: Option<ElementId>,
     meta_of: impl Fn(&ElementId) -> Option<&'a Meta>,
     anki_decks: &HashMap<Uuid, String>,
+    card: Option<&Card>,
+    metas: Option<&HashMap<ElementId, Meta>>,
 ) -> Option<Vec<String>> {
     // Innermost first. The walk goes on past the deck only to check every ancestor is live.
     let mut folders = Vec::new();
@@ -75,9 +85,30 @@ fn deck_path<'a>(
     folders.reverse();
     let root: Vec<String> = match deck {
         Some(name) => name.split(DECK_SEPARATOR).map(str::to_string).collect(),
-        None => vec![ROOT_DECK.to_string()],
+        None => vec![format!(
+            "{}{}{}",
+            ROOT_DECK.to_string(),
+            DECK_SEPARATOR,
+            sidebar_root_name(card.unwrap(), metas.unwrap()).unwrap()
+        )],
     };
     Some(root.into_iter().chain(folders).collect())
+}
+
+fn sidebar_root_name(card: &Card, metas: &HashMap<ElementId, Meta>) -> Option<String> {
+    let mut current = metas.get(&card.meta.parent?)?;
+    let mut visited = HashSet::new();
+
+    loop {
+        if !visited.insert(current.element_id) {
+            return None; // Guard against a cycle.
+        }
+
+        match current.parent {
+            Some(parent_id) => current = metas.get(&parent_id)?,
+            None => return Some(current.name.clone()),
+        }
+    }
 }
 
 /// The live folders by the deck path `deck_name_under` gives their cards, the way a deck's path splits.
@@ -94,7 +125,7 @@ pub fn folder_paths(
         .partition(|meta| anki_decks.contains_key(&meta.element_id.id()));
     let mut paths = HashMap::new();
     for meta in imported.into_iter().chain(made_in_amber) {
-        if let Some(path) = deck_path(Some(meta.element_id), meta_of, anki_decks) {
+        if let Some(path) = deck_path(Some(meta.element_id), meta_of, anki_decks, None, None) {
             paths.entry(path).or_insert(meta.element_id);
         }
     }
