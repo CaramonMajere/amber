@@ -585,14 +585,6 @@ fn cloze_notes(cards: Vec<ExportCard>) -> Vec<PendingNote> {
 
 // Remove markup (<mark ...>[...]</mark>) and replace it with
 // Anki style cloze deletion markup.
-// fn convert_to_cloze_text(front: &String, back: &String) -> String {
-//     let re = Regex::new(r"<mark[^>]*>.*?<\/mark>").unwrap();
-//     let cloze_back = String::from("{{c1::") + back + &String::from("}}");
-//     String::from(re.replace(front, cloze_back))
-// }
-
-// Remove markup (<mark ...>[...]</mark>) and replace it with
-// Anki style cloze deletion markup.
 fn convert_to_cloze_text(front: &str, back: &str) -> String {
     let mark_re = Regex::new(r"(?s)<mark[^>]*>(.*?)</mark>").unwrap();
     let span_re = Regex::new(r"</?span[^>]*>").unwrap();
