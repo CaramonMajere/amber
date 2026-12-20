@@ -563,9 +563,7 @@ fn cloze_notes(cards: Vec<ExportCard>) -> Vec<PendingNote> {
                  deck,
                  tags,
              }| {
-                let front = std::mem::take(&mut card.front);
-                let back = std::mem::take(&mut card.back);
-                let note = cloze_note(&card, front, back, deck, tags);
+                let note = cloze_note(&card, deck, tags);
                 let key = AnkiCardKey {
                     guid: note.guid.clone(),
                     ord: 0,

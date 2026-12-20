@@ -154,17 +154,13 @@ pub fn basic_note(card: &Card, deck: String, tags: Vec<String>) -> AnkiNote {
     }
 }
 
-pub fn cloze_note(
-    card: &Card,
-    text: String,
-    extra: String,
-    deck: String,
-    tags: Vec<String>,
-) -> AnkiNote {
+pub fn cloze_note(card: &Card, deck: String, tags: Vec<String>) -> AnkiNote {
+    let CardSides { front, back } = card.content.sides();
+    let (text, extra) = (front, back);
     AnkiNote {
         guid: card.meta.element_id.id().hyphenated().to_string(),
         notetype: AnkiNotetype::Cloze,
-        fields: vec![text, extra],
+        fields: vec![text.into(), extra.into()],
         tags,
         deck,
         modified: card.meta.modified_at.timestamp(),
