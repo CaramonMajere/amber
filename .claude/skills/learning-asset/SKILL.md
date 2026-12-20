@@ -14,7 +14,7 @@ document each) as a virtualized stack: live editors near the viewport, placehold
 
 - `core/` — `ReaderCoreProvider` owns mounting, heights, content roots, navigation and reading
   anchors; plugins read it via `useReaderCore()`.
-- `plugins/` — features (`readPoint`, `marks`, `search`, `tableOfContents`, `sourceReveal`, `recallCheckpoints` (see the `recall` skill), `collect`), each a `LearningAssetPlugin`
+- `plugins/` — features (`readPoint`, `marks`, `search`, `tableOfContents`, `sourceReveal`, `anchors`, `recallCheckpoints` (see the `recall` skill), `collect`), each a `LearningAssetPlugin`
   (`plugins/types.ts`) listed in `plugins/index.ts`.
 - `../marks/`, `../readPoint/` — shared with the PDF view (mark storage and UI, read point
   precedence and saving); keep them renderer-agnostic. `useReadPointPlacement` publishes the
@@ -44,7 +44,9 @@ split; seq from `useSplit()`), `ContextMenuItems` (a menu section; the host adds
 
 ## Collect
 
-`plugins/collect/` handles Collect in the text view: Collect (`COLLECT_SELECTION_COMMAND`, sent by the
+`plugins/collect/` handles Collect in the text view, on the code every text view shares (`../collect/`: `CollectPlugin` in each
+editor, `CollectedPiecesOverlay`; extracts and cards use `useElementCollect` where this has `CollectProvider` and
+`useSourceEdits`, as their editors don't mount on demand): Collect (`COLLECT_SELECTION_COMMAND`, sent by the
 selection menu) stores the selection's split, its offsets in the split's text and the text in and around it
 (`pieceLocation.ts`, which counts an equation or image as one character, unlike find in page's
 `buildOffsetMap`). `findPieceStart` finds it again by those after edits elsewhere moved it, while a piece whose
@@ -54,17 +56,44 @@ reader is moving along; making the extract later doesn't move it again (`existin
 `CollectProvider` handles
 `reveal-collected-piece`: it navigates to the piece's split and lands on the start of its drawn range (`landOnRange`), found by the
 piece's place among that split's pieces in list order (`collectRangesKey`). Pieces are
-painted by the plugin's own `SearchHighlightRegistry` and overlay (`variant="collected"`), never written
+painted from the view's own `SearchHighlightRegistry` (`useCollectedPieceRanges`) by `CollectedPiecesOverlay`, never written
 into the split. Their splits mount and unmount like any other while collecting, as a kept one is a whole live
 editor. Highlights can only change in a mounted editor, so they're queued per asset as source edits
 (`utils/pendingSourceEdits.ts`, in local storage): those to add, queued when the extract is made, and those to
 remove, on the `remove-highlights` command, as one extract can have highlights in several splits.
-`useSourceEdits` works through the queue in order, through what each split registered (`registerSplit`),
+`useSourceEdits` works through the queue in order, through what each split registered (`registerEditor`),
 mounting one that isn't live just for that with `ReaderCore.keepMounted`, and resumes it when the asset is
 opened again. An edit leaves the queue only once `onSplitSaved` reports
 content that has it (`isSourceEditSaved`), or when it has nothing to change, so a failed save is made up for on
 the next visit. Edits also wait when the splits or a split's content couldn't be loaded
 (`hasSplitFailedToLoad`), as its empty editor would look like there's nothing to change.
+
+## In-document links
+
+An imported link to a spot in the same document (`#methods`, a PDF's `#page-3`, a footnote) is kept as a
+LinkNode with that URL. Before sanitizing drops ids, `normalize`'s `markLinkTargets`
+(`features/Import/normalize/linkTargets.ts`) wraps each target's leading content in `<amber-anchor
+data-anchor>`. The headless converter's `anchorImportConversions` then marks the first node made from it, and
+`$liftAnchorsToBlocks` moves the mark to its block's `anchorsState`, a list saved as `"$": {"anchors": […]}`
+(`components/Editor/plugins/AnchorPlugin/`). A target missing from the article leaves its link resolved against
+the page as before. Defuddle drops headings' ids, so the URL import gives them back by matching heading text
+(`rememberHeadingTargets`/`restoreHeadingIds`, the n-th heading of a text taking the n-th one's id), the PDF
+import wraps each page in `id="page-N"` and scopes footnote ids per page (`wrap_page`), and the EPUB import
+wraps each chapter in `id="chapter-N"`, prefixing its ids with that and pointing links between chapters at them
+(`scope_chapter_links`), as chapters reuse ids. marked gives Markdown headings no ids, so the Markdown import adds
+GitHub's (`addHeadingIds`), which Markdown's links are written for. Ctrl/cmd+click (or the link menu's "Go to target") on such a
+link goes through `LinkOpenerProvider`: in a split, to `plugins/anchors/`'s `AnchorNavigatorContext`, which
+covers only the splits' registered editors; in any other editor, a scroll within it. `plugins/anchors/` looks
+in the mounted splits' editors first, which hold unsaved edits, then asks `find_learning_asset_anchor`, which
+matches the same state in the stored splits, ignoring a hit in a mounted split, whose live editor wins.
+It lands on the anchored node itself (`landOnAnchor`), not just its top-level block, as a book's endnotes are the
+items of one list; the block is the fallback.
+Following one pushes a history entry for the same page, so back and forward (the `go-back` command, the mouse,
+Android's back button) step between spots: `AnchorsProvider` saves where each entry was left by `location.key`
+in the `linkHistory` slice (`getViewPosition`, before the jump, or as back or forward leaves an entry, before
+anything scrolls), so it outlives the view, and lands there on a pop. A lookup answering after the page changed
+or the view closed is dropped (`lookupRef`). Same-page entries are otherwise harmless: `useStudySessionAway`
+keeps the element under review, and `sourceReveal` reveals an entry's highlight only once (`revealedKeys`).
 
 ## Recall checkpoints
 
@@ -108,6 +137,8 @@ editor, the text blur and the feedback.
   pass it only for the study session's asset under review. Every open of that asset (Return, the
   sidebar, back) uses both through `useReviewResume`; the read point does the same for its
   precedence (`resumeSource`/`onLeave` on `useReadPointPlacement`).
+- `getViewPosition()` is where the reader is, with the header's state, for `landOnViewPosition` to go back to
+  (review resume and in-document links' history).
 - `getContentRoot(seq)` is `undefined` for unmounted splits — handle it; don't query the DOM.
 - **Anchors.** For "here" actions use `anchors.resolveVisibleAnchor()`. For the block at the viewport
   top use `anchors.topVisibleBlock()`, as the read point and the table of contents do, never

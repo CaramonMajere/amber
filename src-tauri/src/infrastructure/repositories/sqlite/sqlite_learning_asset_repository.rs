@@ -4,22 +4,19 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use injector_derive::ScopeInjectable;
 use uuid::Uuid;
-use uuid::fmt::Hyphenated;
 
 use crate::common::repository_error::RepositoryError;
 use crate::elements::entities::learning_asset::LearningAsset;
 use crate::elements::entities::learning_asset_split::LearningAssetSplit;
 use crate::elements::repositories::learning_asset_repository::LearningAssetRepository;
 use crate::elements::repositories::meta_repository::MetaRepository;
-use crate::elements::utils::heading_extractor::extract_headings;
-use crate::elements::utils::highlight_locator::find_highlight_block;
-use crate::elements::utils::plain_text_extractor::extract_plain_text;
 use crate::elements::value_objects::learning_asset_content::LearningAssetContent;
 use crate::elements::value_objects::learning_asset_heading::LearningAssetHeading;
 use crate::elements::value_objects::learning_asset_split_content::LearningAssetSplitContent;
 use crate::elements::value_objects::learning_asset_split_id::LearningAssetSplitId;
 use crate::elements::value_objects::learning_asset_split_meta::LearningAssetSplitMeta;
 use crate::elements::value_objects::learning_asset_split_text::LearningAssetSplitText;
+use crate::elements::value_objects::lexical_document::LexicalDocument;
 use crate::elements::value_objects::reading_position::ReadingPosition;
 use crate::infrastructure::repositories::sqlite::sqlite_rows::learning_asset_row::LearningAssetRow;
 use crate::infrastructure::value_objects::db_transaction::DbTransaction;
@@ -60,8 +57,8 @@ impl LearningAssetRepository for SqliteLearningAssetRepository {
             match content {
                 LearningAssetContent::Extracted(splits) => {
                     for split in splits {
-                        let content_text = extract_plain_text(split.content());
-                        let content = split.content();
+                        let content_text = split.content().plain_text();
+                        let content = split.content().as_str();
                         let block_count = split.block_count();
                         sqlx::query!(
                             "INSERT INTO learning_asset_splits (learning_asset_id, seq, content, content_text, block_count) VALUES ($1, $2, $3, $4, $5)",
@@ -246,7 +243,7 @@ impl LearningAssetRepository for SqliteLearningAssetRepository {
 
         Ok(rows
             .into_iter()
-            .flat_map(|row| extract_headings(row.seq as u32, &row.content))
+            .flat_map(|row| LexicalDocument::from(row.content).headings(row.seq as u32))
             .collect())
     }
 
@@ -298,7 +295,7 @@ impl LearningAssetRepository for SqliteLearningAssetRepository {
             .into_iter()
             .map(|row| LearningAssetSplitContent {
                 seq: row.seq as u32,
-                content: row.content,
+                content: row.content.into(),
             })
             .collect())
     }
@@ -326,18 +323,51 @@ impl LearningAssetRepository for SqliteLearningAssetRepository {
         Ok(rows
             .into_iter()
             .filter_map(|row| {
-                find_highlight_block(&row.content, &element_id).map(|block| ReadingPosition {
+                LexicalDocument::from(row.content)
+                    .highlight_block(&element_id)
+                    .map(|block| ReadingPosition {
+                        split: row.seq as u32,
+                        block,
+                    })
+            })
+            .collect())
+    }
+
+    async fn find_anchor(
+        &self,
+        learning_asset_id: Uuid,
+        anchor: &str,
+    ) -> Result<Option<ReadingPosition>, RepositoryError> {
+        let mut tx = self.tx.lock().await;
+        let tx = tx.as_mut();
+
+        // The anchor as it's written in the JSON, quoted and escaped, to skip splits not naming it.
+        let needle = serde_json::to_string(anchor).unwrap_or_default();
+        let rows = sqlx::query!(
+            r#"SELECT seq, content
+            FROM learning_asset_splits
+            WHERE learning_asset_id = $1 AND instr(content, $2) > 0
+            ORDER BY seq"#,
+            learning_asset_id.hyphenated(),
+            needle
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+
+        Ok(rows.into_iter().find_map(|row| {
+            LexicalDocument::from(row.content)
+                .anchor_block(anchor)
+                .map(|block| ReadingPosition {
                     split: row.seq as u32,
                     block,
                 })
-            })
-            .collect())
+        }))
     }
 
     async fn get_split_content(
         &self,
         split_id: LearningAssetSplitId,
-    ) -> Result<String, RepositoryError> {
+    ) -> Result<LexicalDocument, RepositoryError> {
         let mut tx = self.tx.lock().await;
         let tx = tx.as_mut();
 
@@ -349,7 +379,7 @@ impl LearningAssetRepository for SqliteLearningAssetRepository {
         .fetch_one(&mut *tx)
         .await?;
 
-        Ok(row.content)
+        Ok(row.content.into())
     }
 
     async fn update_content(
@@ -357,8 +387,8 @@ impl LearningAssetRepository for SqliteLearningAssetRepository {
         learning_asset_id: Uuid,
         split: LearningAssetSplit,
     ) -> Result<(), RepositoryError> {
-        let content_text = extract_plain_text(split.content());
-        let content = split.content();
+        let content_text = split.content().plain_text();
+        let content = split.content().as_str();
         let block_count = split.block_count();
         let mut tx = self.tx.lock().await;
         let tx = tx.as_mut();
@@ -373,26 +403,6 @@ impl LearningAssetRepository for SqliteLearningAssetRepository {
         .execute(&mut *tx)
         .await?;
         Ok(())
-    }
-
-    async fn find_split_ids_with_embedded_images(
-        &self,
-    ) -> Result<Vec<LearningAssetSplitId>, RepositoryError> {
-        let mut tx = self.tx.lock().await;
-        let rows = sqlx::query!(
-            r#"SELECT learning_asset_id as "learning_asset_id: Hyphenated", seq
-            FROM learning_asset_splits
-            WHERE content LIKE '%data:image/%'"#
-        )
-        .fetch_all(tx.as_mut())
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|row| LearningAssetSplitId {
-                learning_asset_id: row.learning_asset_id.into_uuid(),
-                seq: row.seq as u32,
-            })
-            .collect())
     }
 
     async fn update_read_point(
@@ -538,10 +548,11 @@ mod tests {
         }
     }
 
-    fn split_content_json(text: &str) -> String {
+    fn split_content_json(text: &str) -> LexicalDocument {
         format!(
             r#"{{"root":{{"children":[{{"type":"paragraph","children":[{{"type":"text","text":"{text}"}}]}}]}}}}"#
         )
+        .into()
     }
 
     fn folder_meta() -> Meta {
@@ -586,7 +597,7 @@ mod tests {
                 parent: Some(learning_asset.meta.element_id),
                 ..extract_meta()
             },
-            content: String::new(),
+            content: String::new().into(),
         };
         folder_repo.create(folder).await.unwrap();
         learning_asset_repo
@@ -643,8 +654,7 @@ mod tests {
                 parent: Some(learning_asset.meta.element_id),
                 ..card_meta()
             },
-            front: String::new(),
-            back: String::new(),
+            content: Default::default(),
         };
         folder_repo.create(folder).await.unwrap();
         learning_asset_repo
@@ -817,9 +827,9 @@ mod tests {
             .create(
                 learning_asset.clone(),
                 LearningAssetContent::Extracted(vec![
-                    LearningAssetSplit::new(1, highlighted()),
+                    LearningAssetSplit::new(1, highlighted().into()),
                     LearningAssetSplit::new(0, split_content_json("ab")),
-                    LearningAssetSplit::new(2, highlighted()),
+                    LearningAssetSplit::new(2, highlighted().into()),
                 ]),
             )
             .await
@@ -836,6 +846,54 @@ mod tests {
 
         let splits: Vec<_> = actual.iter().map(|position| position.split).collect();
         assert_eq!(vec![1, 2], splits);
+    }
+
+    #[tokio::test]
+    async fn find_anchor_anchor_in_later_split_returns_its_block() {
+        // Arrange
+
+        let anchored = r#"{"root":{"children":[
+            {"type":"paragraph","children":[{"type":"text","text":"methods"}]},
+            {"type":"heading","$":{"anchors":["methods"]},"children":[]}]}}"#;
+        let injector = initialize_test_injector().await;
+        let scope = injector.start_scope();
+        let folder_repo = scope.resolve::<dyn FolderRepository>().await;
+        let learning_asset_repo = scope.resolve::<dyn LearningAssetRepository>().await;
+
+        let folder = Folder {
+            meta: folder_meta(),
+        };
+        let learning_asset = LearningAsset {
+            r#type: Default::default(),
+            interval_multiplier: 1.2,
+            meta: Meta {
+                parent: Some(folder.meta.element_id),
+                ..learning_asset_meta()
+            },
+            read_point: ReadingPosition::default(),
+        };
+        folder_repo.create(folder).await.unwrap();
+        learning_asset_repo
+            .create(
+                learning_asset.clone(),
+                LearningAssetContent::Extracted(vec![
+                    LearningAssetSplit::new(0, split_content_json("methods")),
+                    LearningAssetSplit::new(1, anchored.into()),
+                ]),
+            )
+            .await
+            .unwrap();
+
+        // Act
+
+        let actual = learning_asset_repo
+            .find_anchor(learning_asset.meta.element_id.id(), "methods")
+            .await
+            .unwrap();
+
+        // Assert
+
+        assert_eq!(Some(ReadingPosition { split: 1, block: 1 }), actual);
     }
 
     #[tokio::test]
@@ -936,7 +994,10 @@ mod tests {
         // Act
 
         learning_asset_repo
-            .update_content(learning_asset_id, LearningAssetSplit::new(0, content))
+            .update_content(
+                learning_asset_id,
+                LearningAssetSplit::new(0, content.into()),
+            )
             .await
             .unwrap();
         let actual = learning_asset_repo
@@ -974,6 +1035,7 @@ mod tests {
             format!(
                 r#"{{"root":{{"children":[{{"type":"paragraph","children":[]}},{{"type":"heading","tag":"h1","children":[{{"type":"text","text":"{text}"}}]}}]}}}}"#
             )
+            .into()
         };
         folder_repo.create(folder).await.unwrap();
         learning_asset_repo
@@ -1117,7 +1179,7 @@ mod tests {
 
         // Assert
 
-        assert_eq!("hello world", actual);
+        assert_eq!("hello world", actual.as_str());
     }
 
     #[tokio::test]

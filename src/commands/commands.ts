@@ -10,6 +10,7 @@ import {
 	openPriorityModal,
 	openShortcutsModal,
 	openSettingsModal,
+	openSplitIntoPartsModal,
 	openStudyProfileModal,
 	openStudySessionSettingsModal,
 } from "../stores/app/appReducer";
@@ -117,6 +118,7 @@ import {
 	SettingsIcon,
 	ShortcutsIcon,
 	SidebarIcon,
+	SplitIntoPartsIcon,
 	StudyModeIcon,
 	StudyProfilesIcon,
 	StudySessionSettingsIcon,
@@ -139,6 +141,8 @@ export const commandIds = [
 	"manage-study-profiles",
 	"import",
 	"create-card",
+	"change-card-type",
+	"split-into-parts",
 	"open-priority",
 	"open-due-date",
 	"set-read-point",
@@ -154,7 +158,7 @@ export const commandIds = [
 	"create-collected-extract",
 	"discard-collected-pieces",
 	"go-home",
-	"open-browser",
+	"go-to-browser",
 	"go-back",
 	"go-forward",
 	"focus-tree",
@@ -222,6 +226,7 @@ export const commandsById: Record<CommandId, Command> = {
 		shortcutLabel: "Start or end a study session",
 		shortcut: TOGGLE_STUDY_SESSION_SHORTCUT,
 		icon: createElement(StudyModeIcon),
+		searchOnly: true,
 		enabled: state => selectStudyStatus(state) !== "studying",
 		execute: (dispatch, _getState, navigate) => {
 			void dispatch(startStudySession(navigate)).then(started => {
@@ -305,6 +310,30 @@ export const commandsById: Record<CommandId, Command> = {
 				},
 			);
 		},
+	},
+	"change-card-type": {
+		id: "change-card-type",
+		group: "Elements",
+		label: "Change card type",
+		icon: createElement(CardElementIcon),
+		enabled: state => selectCurrentElement(state)?.type === "card",
+		execute: dispatch => dispatch(requestFocus("cardType")),
+	},
+	"split-into-parts": {
+		id: "split-into-parts",
+		group: "Elements",
+		label: "Split into parts…",
+		searchOnly: true,
+		icon: createElement(SplitIntoPartsIcon),
+		// A PDF kept as one has no stored text to split.
+		enabled: state => {
+			const element = selectCurrentElement(state);
+			return (
+				element?.type === "learningAsset" &&
+				element.data.type === "extracted"
+			);
+		},
+		execute: dispatch => dispatch(openSplitIntoPartsModal()),
 	},
 	"open-priority": {
 		id: "open-priority",
@@ -410,15 +439,17 @@ export const commandsById: Record<CommandId, Command> = {
 		id: "go-home",
 		group: "Navigation",
 		label: "Go to Home",
+		searchOnly: true,
 		icon: createElement(HomeIcon),
 		execute: (_dispatch, _getState, navigate) =>
 			void navigate(paths.root()),
 	},
-	"open-browser": {
-		id: "open-browser",
+	"go-to-browser": {
+		id: "go-to-browser",
 		group: "Navigation",
-		label: "Open Browser",
+		label: "Go to Browser",
 		icon: createElement(BrowserIcon),
+		searchOnly: true,
 		execute: (_dispatch, _getState, navigate) =>
 			void navigate(paths.browser()),
 	},
@@ -512,6 +543,7 @@ export const commandsById: Record<CommandId, Command> = {
 		label: "Find in page",
 		shortcut: FIND_IN_PAGE_SHORTCUT,
 		icon: createElement(SearchIcon),
+		searchOnly: true,
 		enabled: state => selectCurrentElement(state) !== null,
 		execute: dispatch => dispatch(openSearch()),
 	},

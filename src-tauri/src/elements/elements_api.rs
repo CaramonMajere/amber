@@ -11,9 +11,13 @@ use crate::elements::dto::create_extract_dto::CreateExtractDto;
 use crate::elements::dto::create_folder_dto::CreateFolderDto;
 use crate::elements::dto::create_learning_asset_dto::CreateLearningAssetDto;
 use crate::elements::dto::element_details_dto::ElementDetailsResponseDto;
+use crate::elements::dto::find_learning_asset_anchor_dto::FindLearningAssetAnchorRequestDto;
 use crate::elements::dto::learning_asset_heading_dto::LearningAssetHeadingDto;
 use crate::elements::dto::learning_asset_mark_dto::{
     ClearLearningAssetMarkRequestDto, LearningAssetMarkResponseDto, SetLearningAssetMarkRequestDto,
+};
+use crate::elements::dto::learning_asset_parts_preview_dto::{
+    LearningAssetPartsPreviewRequestDto, LearningAssetPartsPreviewResponseDto,
 };
 use crate::elements::dto::learning_asset_split_id_dto::LearningAssetSplitIdDto;
 use crate::elements::dto::learning_asset_split_meta_dto::LearningAssetSplitMetaDto;
@@ -23,6 +27,8 @@ use crate::elements::dto::new_element_priority_dto::NewElementPriorityResponseDt
 use crate::elements::dto::pdf_bytes_dto::PdfBytesDto;
 use crate::elements::dto::pdf_highlights_dto::{PdfHighlightsDto, UpdatePdfHighlightsDto};
 use crate::elements::dto::priority_neighbors_dto::PriorityNeighborsResponseDto;
+use crate::elements::dto::set_card_type_dto::SetCardTypeDto;
+use crate::elements::dto::split_learning_asset_dto::SplitLearningAssetRequestDto;
 use crate::elements::dto::tag_dto::TagResponseDto;
 use crate::elements::dto::tree_dto::NodeDto;
 use crate::elements::dto::update_card_dto::UpdateCardDto;
@@ -42,8 +48,10 @@ use crate::elements::services::element_details_service::ElementDetailsService;
 use crate::elements::services::element_move_service::ElementMoveService;
 use crate::elements::services::element_naming_service::ElementNamingService;
 use crate::elements::services::element_tree_service::ElementTreeService;
+use crate::elements::services::learning_asset_parts_service::LearningAssetPartsService;
 use crate::elements::services::pdf_highlights_service::PdfHighlightsService;
 use crate::elements::services::priority_service::PriorityService;
+use crate::elements::value_objects::card_content::CardContent;
 use crate::elements::value_objects::element_id::ElementId;
 use crate::elements::value_objects::name_source::NameSource;
 use crate::elements::value_objects::reading_position::ReadingPosition;
@@ -259,6 +267,35 @@ pub async fn get_learning_asset_headings(
         .collect())
 }
 
+#[tauri::command]
+pub async fn preview_learning_asset_parts(
+    injector: State<'_, Arc<Injector>>,
+    dto: LearningAssetPartsPreviewRequestDto,
+) -> Result<LearningAssetPartsPreviewResponseDto, ApiError> {
+    let scope = injector.start_scope();
+    let preview = scope
+        .resolve::<dyn LearningAssetPartsService>()
+        .await
+        .preview(dto)
+        .await?;
+    Ok(preview.into())
+}
+
+#[tauri::command]
+pub async fn split_learning_asset(
+    injector: State<'_, Arc<Injector>>,
+    dto: SplitLearningAssetRequestDto,
+) -> Result<(), ApiError> {
+    let scope = injector.start_write_scope().await?;
+    scope
+        .resolve::<dyn LearningAssetPartsService>()
+        .await
+        .split(dto)
+        .await?;
+    scope.save_changes().await?;
+    Ok(())
+}
+
 /// Where in the learning asset the highlights that became `element_id` are: the first block in each split, in order.
 #[tauri::command]
 pub async fn find_learning_asset_highlights(
@@ -275,6 +312,21 @@ pub async fn find_learning_asset_highlights(
     Ok(positions)
 }
 
+/// Where the block an imported in-document link (`#anchor`) points to is, or `None` when no split holds it.
+#[tauri::command]
+pub async fn find_learning_asset_anchor(
+    injector: State<'_, Arc<Injector>>,
+    dto: FindLearningAssetAnchorRequestDto,
+) -> Result<Option<ReadingPosition>, ApiError> {
+    let scope = injector.start_scope();
+    let position = scope
+        .resolve::<dyn LearningAssetRepository>()
+        .await
+        .find_anchor(dto.learning_asset_id, &dto.anchor)
+        .await?;
+    Ok(position)
+}
+
 #[tauri::command]
 pub async fn get_learning_asset_split_content(
     injector: State<'_, Arc<Injector>>,
@@ -286,7 +338,7 @@ pub async fn get_learning_asset_split_content(
         .await
         .get_split_content(dto.into())
         .await?;
-    Ok(content)
+    Ok(content.into())
 }
 
 #[tauri::command]
@@ -464,6 +516,21 @@ pub async fn update_card(
         .await?;
     scope.save_changes().await?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn set_card_type(
+    injector: State<'_, Arc<Injector>>,
+    dto: SetCardTypeDto,
+) -> Result<CardContent, ApiError> {
+    let scope = injector.start_write_scope().await?;
+    let content = scope
+        .resolve::<dyn ElementContentService>()
+        .await
+        .set_card_type(dto)
+        .await?;
+    scope.save_changes().await?;
+    Ok(content)
 }
 
 #[tauri::command]

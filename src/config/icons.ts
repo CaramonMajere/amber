@@ -3,6 +3,7 @@ import {
 	ArrowClockwiseIcon,
 	ArrowCounterClockwiseIcon,
 	ArrowLeftIcon,
+	ArrowLineUpIcon,
 	ArrowRightIcon,
 	ArrowSquareOutIcon,
 	ArrowUUpLeftIcon,
@@ -108,6 +109,7 @@ import {
 	SignOutIcon,
 	SlidersIcon,
 	SparkleIcon,
+	SplitVerticalIcon,
 	StackIcon,
 	StackPlusIcon,
 	StarIcon,
@@ -134,6 +136,7 @@ import {
 	WarningIcon,
 	XIcon,
 } from "@phosphor-icons/react";
+import { CardType } from "../types/elements/cardType";
 import { ElementStatus } from "../types/study/elementStatus";
 
 /** The app's icon vocabulary. A concept is named once here so it looks the
@@ -191,7 +194,8 @@ export const CloseIcon = XIcon;
 export const ConfirmIcon = CheckIcon;
 export const SelectedIcon = CheckIcon;
 export const CopiedIcon = CheckIcon;
-export const CollectedIcon = CheckIcon;
+/** A piece or snippet added a moment ago (Collect, AI context). */
+export const AddedIcon = CheckIcon;
 export const CopyTextIcon = CopyIcon;
 export const DuplicateIcon = CopyIcon;
 export const ResetIcon = ArrowCounterClockwiseIcon;
@@ -304,6 +308,10 @@ export const CreateCollectedExtractIcon = CheckIcon;
 export const RemoveHighlightIcon = EraserIcon;
 export const ClearReadPointIcon = EraserIcon;
 export const CaptureAreaIcon = CropIcon;
+/** Splitting a learning asset into parts, and joining a part with the one above it. */
+export const SplitIntoPartsIcon = SplitVerticalIcon;
+export const MergeUpIcon = ArrowLineUpIcon;
+export const SeparateIcon = ArrowCounterClockwiseIcon;
 export const RecalledIcon = CheckIcon;
 export const PartlyRecalledIcon = ExclamationMarkIcon;
 export const MissedIcon = XIcon;
@@ -316,6 +324,7 @@ export const Heading3FormatIcon = TextHThreeIcon;
 export const BulletListFormatIcon = ListBulletsIcon;
 export const NumberedListFormatIcon = ListNumbersIcon;
 export const QuoteFormatIcon = QuotesIcon;
+export const HorizontalRuleIcon = MinusIcon;
 export const CodeFormatIcon = CodeBlockIcon;
 export const HyperlinkIcon = LinkIcon;
 export const RemoveLinkIcon = LinkBreakIcon;
@@ -360,6 +369,13 @@ export const AiDocumentIcon = PaperclipIcon;
 export const AiPromptLibraryIcon = BooksIcon;
 export const NewAiPromptIcon = NotePencilIcon;
 export const BranchAiChatIcon = GitForkIcon;
+
+/** Beside a card's type in the card view. */
+export const CARD_TYPE_ICONS: Record<CardType, Icon> = {
+	basic: CardElementIcon,
+	cloze: ClozeIcon,
+	imageOcclusion: ImageOcclusionIcon,
+};
 
 /** What each AI tool call shows in the chat, keyed by the tool's name. */
 export const AI_TOOL_ICONS: Record<string, Icon> = {
