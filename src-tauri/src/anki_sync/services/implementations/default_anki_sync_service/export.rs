@@ -10,8 +10,8 @@ use crate::anki_sync::entities::anki_note::AnkiNote;
 use crate::anki_sync::entities::anki_notetype::AnkiNotetype;
 use crate::anki_sync::entities::exported_note::ExportedNote;
 use crate::anki_sync::notes::{
-    anki_tags, asset_ids, basic_note, deck_name, fingerprint, media_name, occlusion_note,
-    resolve_modified, use_media_names,
+    anki_tags, asset_ids, basic_note, cloze_note, deck_name, fingerprint, media_name,
+    occlusion_note, resolve_modified, use_media_names,
 };
 use crate::anki_sync::occlusion::cloze_slots;
 use crate::anki_sync::services::anki_sync_service::AnkiSyncError;
@@ -24,6 +24,8 @@ use crate::elements::value_objects::element_id::ElementId;
 use crate::elements::value_objects::meta::Meta;
 use crate::image_occlusion::entities::image_occlusion_card_link::ImageOcclusionCardLink;
 use crate::import::anki::value_objects::anki_card_id::AnkiCardId;
+
+use regex::Regex;
 
 /// Cards rendered per request, so progress moves and a sync can stop in between.
 const RENDER_BATCH: usize = 100;
@@ -272,7 +274,7 @@ impl DefaultAnkiSyncService {
             .export_cards(&metas, &linked_cards, &occlusion_links)
             .await?;
 
-        let mut pending = basic_notes(export_cards.basic);
+        let mut pending = cloze_notes(export_cards.basic);
         pending.extend(
             self.occlusion_notes(
                 export_cards.occluded,
@@ -380,20 +382,26 @@ impl DefaultAnkiSyncService {
 
     /// Replaces the basic notes' Lexical JSON with HTML, rendered by the frontend.
     async fn render_basic_notes(&self, changed: &mut [PendingNote]) -> Result<(), AnkiSyncError> {
-        let mut basic: Vec<&mut AnkiNote> = changed
+        let mut cloze: Vec<&mut AnkiNote> = changed
             .iter_mut()
             .map(|pending| &mut pending.note)
-            .filter(|note| note.notetype == AnkiNotetype::Basic)
+            .filter(|note| note.notetype == AnkiNotetype::Cloze)
             .collect();
-        let sides: Vec<String> = basic
+        let sides: Vec<String> = cloze
             .iter()
             .flat_map(|note| note.fields.iter().cloned())
             .collect();
         let mut htmls = self.render_html(&sides).await?.into_iter();
-        for field in basic.iter_mut().flat_map(|note| note.fields.iter_mut()) {
-            *field = htmls
-                .next()
-                .ok_or(LexicalHtmlConverterError::InvalidResponse)?;
+        // for field in cloze.iter_mut().flat_map(|note| note.fields.iter_mut()) {
+        for note in cloze.iter_mut() {
+            for field in note.fields.iter_mut() {
+                *field = htmls
+                    .next()
+                    .ok_or(LexicalHtmlConverterError::InvalidResponse)?;
+            }
+            if note.fields.len() >= 2 {
+                note.fields[0] = convert_to_cloze_text(&note.fields[0], &note.fields[1]);
+            }
         }
         Ok(())
     }
@@ -551,6 +559,56 @@ fn basic_notes(cards: Vec<ExportCard>) -> Vec<PendingNote> {
             },
         )
         .collect()
+}
+
+fn cloze_notes(cards: Vec<ExportCard>) -> Vec<PendingNote> {
+    cards
+        .into_iter()
+        .map(
+            |ExportCard {
+                 mut card,
+                 deck,
+                 tags,
+             }| {
+                let front = std::mem::take(&mut card.front);
+                let back = std::mem::take(&mut card.back);
+                let note = cloze_note(&card, front, back, deck, tags);
+                let key = AnkiCardKey {
+                    guid: note.guid.clone(),
+                    ord: 0,
+                };
+                PendingNote::new(note, vec![(key, card.meta.element_id.id())])
+            },
+        )
+        .collect()
+}
+
+// Remove markup (<mark ...>[...]</mark>) and replace it with
+// Anki style cloze deletion markup.
+// fn convert_to_cloze_text(front: &String, back: &String) -> String {
+//     let re = Regex::new(r"<mark[^>]*>.*?<\/mark>").unwrap();
+//     let cloze_back = String::from("{{c1::") + back + &String::from("}}");
+//     String::from(re.replace(front, cloze_back))
+// }
+
+// Remove markup (<mark ...>[...]</mark>) and replace it with
+// Anki style cloze deletion markup.
+fn convert_to_cloze_text(front: &str, back: &str) -> String {
+    let mark_re = Regex::new(r"(?s)<mark[^>]*>(.*?)</mark>").unwrap();
+    let span_re = Regex::new(r"</?span[^>]*>").unwrap();
+
+    let without_p = back
+        .trim()
+        .strip_prefix("<p>")
+        .and_then(|s| s.strip_suffix("</p>"))
+        .unwrap_or(back);
+    let clean_back = span_re.replace_all(without_p, "");
+
+    let cloze_back = format!("{{{{c1::{clean_back}}}}}");
+    let res = mark_re.replace(front, cloze_back.as_str()).into_owned();
+    let res = mark_re.replace_all(res.as_str(), "$1").into_owned();
+    // let res = mark_re.replace(front, ).into_owned();
+    res
 }
 
 /// Splits off the notes Anki holds as last sent, keeping just their pairs; the rest must be sent.

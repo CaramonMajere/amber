@@ -23,7 +23,7 @@ fn stock() -> Value {
 pub(super) fn notetypes() -> Value {
     let stock = stock();
     let mut models = serde_json::Map::new();
-    for notetype in [AnkiNotetype::Basic, AnkiNotetype::ImageOcclusion] {
+    for notetype in [AnkiNotetype::Cloze, AnkiNotetype::ImageOcclusion] {
         let (key, name) = notetype.definition();
         let mut model = stock[key].clone();
         model["id"] = json!(notetype.id());
@@ -36,6 +36,7 @@ pub(super) fn notetypes() -> Value {
             .expect("stock notetypes have fields");
         let hidden: &[&str] = match notetype {
             AnkiNotetype::Basic => &[AMBER_ID_FIELD],
+            AnkiNotetype::Cloze => &[AMBER_ID_FIELD],
             AnkiNotetype::ImageOcclusion => &[AMBER_ID_FIELD, AMBER_TARGETS_FIELD],
         };
         for name in hidden {

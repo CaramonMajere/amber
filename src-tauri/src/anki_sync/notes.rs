@@ -127,6 +127,25 @@ pub fn basic_note(
     }
 }
 
+pub fn cloze_note(
+    card: &Card,
+    text: String,
+    extra: String,
+    deck: String,
+    tags: Vec<String>,
+) -> AnkiNote {
+    AnkiNote {
+        guid: card.meta.element_id.id().hyphenated().to_string(),
+        notetype: AnkiNotetype::Cloze,
+        fields: vec![text, extra],
+        tags,
+        deck,
+        modified: card.meta.modified_at.timestamp(),
+        hidden_fields: Vec::new(),
+        card_ords: vec![0],
+    }
+}
+
 /// One note for the whole occlusion, a card per filled slot; `cards` are Amber's cards of it.
 pub fn occlusion_note(
     occlusion: &ImageOcclusion,

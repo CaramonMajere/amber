@@ -5,6 +5,8 @@ pub enum AnkiNotetype {
     Basic,
     /// Fields: Occlusion, Image, Header, Back Extra, Comments; a card per cloze.
     ImageOcclusion,
+    /// Fields: Text, Extra
+    Cloze,
 }
 
 impl AnkiNotetype {
@@ -13,6 +15,7 @@ impl AnkiNotetype {
         match self {
             Self::Basic => 1_793_750_400_001,
             Self::ImageOcclusion => 1_793_750_400_002,
+            Self::Cloze => 1_793_750_400_003,
         }
     }
 
@@ -21,6 +24,7 @@ impl AnkiNotetype {
         match self {
             Self::Basic => ("basic", "Amber Basic"),
             Self::ImageOcclusion => ("imageOcclusion", "Amber Image Occlusion"),
+            Self::Cloze => ("cloze", "Amber Cloze"),
         }
     }
 }
